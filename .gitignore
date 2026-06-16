@@ -1,0 +1,18 @@
+# Binaries
+/one-ssh
+/bin/
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+
+# Editor
+.idea
+.DS_Store
+*.sw?
