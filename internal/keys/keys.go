@@ -15,6 +15,56 @@ type DoctorResult struct {
 	ConvertedFromPPK bool
 }
 
+func ListAgentKeys() (string, error) {
+	cmd := exec.Command("ssh-add", "-l")
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if strings.Contains(text, "The agent has no identities") {
+			return "(no keys loaded)", nil
+		}
+		if strings.Contains(text, "Could not open a connection to your authentication agent") {
+			return "", fmt.Errorf("ssh agent unavailable (check SSH_AUTH_SOCK)")
+		}
+		if text == "" {
+			text = err.Error()
+		}
+		return "", fmt.Errorf("could not list agent keys: %s", text)
+	}
+	if text == "" {
+		return "(no keys loaded)", nil
+	}
+	return text, nil
+}
+
+func AddToAgent(path string) (string, error) {
+	expanded, err := expandPath(path)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(expanded); err != nil {
+		return "", fmt.Errorf("key file not found: %s", expanded)
+	}
+
+	cmd := exec.Command("ssh-add", expanded)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if strings.Contains(text, "Could not open a connection to your authentication agent") {
+			return "", fmt.Errorf("ssh agent unavailable (check SSH_AUTH_SOCK)")
+		}
+		if text == "" {
+			text = err.Error()
+		}
+		return "", fmt.Errorf("could not add key: %s", text)
+	}
+
+	if text == "" {
+		text = fmt.Sprintf("Added key: %s", expanded)
+	}
+	return text, nil
+}
+
 func Doctor(path string) (*DoctorResult, error) {
 	expanded, err := expandPath(path)
 	if err != nil {

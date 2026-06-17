@@ -19,6 +19,7 @@ const (
 	screenMenu screen = iota
 	screenForm
 	screenKeyDoctor
+	screenAgentKeys
 	screenConfirmDelete
 	screenFlash
 )
@@ -42,6 +43,8 @@ type model struct {
 	list           list.Model
 	form           formModel
 	keyDoctor      textinput.Model
+	agentKeyInput  textinput.Model
+	agentKeys      string
 	confirmName    string
 	flash          string
 	flashErr       bool
@@ -61,10 +64,21 @@ type keyDoctorDoneMsg struct {
 	err    error
 }
 
+type agentKeysDoneMsg struct {
+	text string
+	err  error
+}
+
+type agentAddDoneMsg struct {
+	text string
+	err  error
+}
+
 type menuKeyMap struct {
 	Up, Down, Enter, Quit key.Binding
 	Add, Edit, Delete     key.Binding
 	Doctor                key.Binding
+	Agent                 key.Binding
 	Help                  key.Binding
 }
 
@@ -76,6 +90,7 @@ var menuKeys = menuKeyMap{
 	Edit:   key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 	Delete: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 	Doctor: key.NewBinding(key.WithKeys("k"), key.WithHelp("k", "key doctor")),
+	Agent:  key.NewBinding(key.WithKeys("l"), key.WithHelp("l", "agent keys")),
 	Quit:   key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	Help:   key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 }
@@ -97,11 +112,18 @@ func New() Model {
 	ki.Width = 50
 	ki.Prompt = "Key: "
 
+	ai := textinput.New()
+	ai.Placeholder = "~/.ssh/your-git-key"
+	ai.CharLimit = 512
+	ai.Width = 50
+	ai.Prompt = "Add key: "
+
 	m := model{
-		screen:    screenMenu,
-		list:      l,
-		form:      newFormModel(nil),
-		keyDoctor: ki,
+		screen:        screenMenu,
+		list:          l,
+		form:          newFormModel(nil),
+		keyDoctor:     ki,
+		agentKeyInput: ai,
 	}
 	m.refreshList(nil)
 	return m
@@ -129,6 +151,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateForm(msg)
 		case screenKeyDoctor:
 			return m.updateKeyDoctor(msg)
+		case screenAgentKeys:
+			return m.updateAgentKeys(msg)
 		case screenConfirmDelete:
 			return m.updateConfirmDelete(msg)
 		case screenFlash:
@@ -147,6 +171,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		text := fmt.Sprintf("%s\n  → %s", msg.result.Message, msg.result.Path)
 		return m, func() tea.Msg { return flashMsg{text: text, err: false} }
+
+	case agentKeysDoneMsg:
+		if msg.err != nil {
+			return m, func() tea.Msg { return flashMsg{text: msg.err.Error(), err: true} }
+		}
+		m.agentKeys = msg.text
+		return m, nil
+
+	case agentAddDoneMsg:
+		if msg.err != nil {
+			return m, func() tea.Msg { return flashMsg{text: msg.err.Error(), err: true} }
+		}
+		m.agentKeyInput.SetValue("")
+		m.agentKeys = msg.text
+		return m, refreshAgentKeys()
 
 	case saveDoneMsg:
 		if msg.err != nil {
@@ -175,6 +214,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form, cmd = m.form.update(msg)
 	case screenKeyDoctor:
 		m.keyDoctor, cmd = m.keyDoctor.Update(msg)
+	case screenAgentKeys:
+		m.agentKeyInput, cmd = m.agentKeyInput.Update(msg)
 	default:
 		var listCmd tea.Cmd
 		m.list, listCmd = m.list.Update(msg)
@@ -214,6 +255,11 @@ func (m model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.keyDoctor.SetValue("")
 		m.screen = screenKeyDoctor
 		return m, m.keyDoctor.Focus()
+
+	case key.Matches(msg, menuKeys.Agent):
+		m.agentKeyInput.SetValue("")
+		m.screen = screenAgentKeys
+		return m, tea.Batch(m.agentKeyInput.Focus(), refreshAgentKeys())
 
 	case key.Matches(msg, menuKeys.Enter):
 		if item, ok := m.list.SelectedItem().(connItem); ok {
@@ -262,6 +308,25 @@ func (m model) updateKeyDoctor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m model) updateAgentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.screen = screenMenu
+		return m, nil
+	case "r":
+		return m, refreshAgentKeys()
+	case "enter":
+		path := strings.TrimSpace(m.agentKeyInput.Value())
+		if path == "" {
+			return m, refreshAgentKeys()
+		}
+		return m, addAgentKey(path)
+	}
+	var cmd tea.Cmd
+	m.agentKeyInput, cmd = m.agentKeyInput.Update(msg)
+	return m, cmd
+}
+
 func (m model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y":
@@ -307,7 +372,7 @@ func (m model) View() string {
 		b.WriteString("\n\n")
 		b.WriteString(m.list.View())
 		b.WriteString("\n")
-		b.WriteString(helpStyle.Render("enter connect · a add · e edit · d delete · k key doctor · / filter · q quit"))
+		b.WriteString(helpStyle.Render("enter connect · a add · e edit · d delete · k key doctor · l agent keys · / filter · q quit"))
 
 	case screenForm:
 		b.WriteString(m.form.view())
@@ -320,6 +385,23 @@ func (m model) View() string {
 		b.WriteString(m.keyDoctor.View())
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render("enter run · esc back"))
+
+	case screenAgentKeys:
+		b.WriteString(titleStyle.Render("SSH Agent Keys"))
+		b.WriteString("\n\n")
+		b.WriteString(subtleStyle.Render("View loaded keys and add a key to your local SSH agent"))
+		b.WriteString("\n\n")
+		b.WriteString(labelStyle.Render("Loaded keys:"))
+		b.WriteString("\n")
+		if strings.TrimSpace(m.agentKeys) == "" {
+			b.WriteString(subtleStyle.Render("(loading...)"))
+		} else {
+			b.WriteString(m.agentKeys)
+		}
+		b.WriteString("\n\n")
+		b.WriteString(m.agentKeyInput.View())
+		b.WriteString("\n\n")
+		b.WriteString(helpStyle.Render("enter add/refresh · r refresh · esc back"))
 
 	case screenConfirmDelete:
 		b.WriteString(titleStyle.Render("Delete connection?"))
@@ -387,6 +469,20 @@ func runKeyDoctor(path string) tea.Cmd {
 	return func() tea.Msg {
 		result, err := keys.Doctor(path)
 		return keyDoctorDoneMsg{result: result, err: err}
+	}
+}
+
+func refreshAgentKeys() tea.Cmd {
+	return func() tea.Msg {
+		text, err := keys.ListAgentKeys()
+		return agentKeysDoneMsg{text: text, err: err}
+	}
+}
+
+func addAgentKey(path string) tea.Cmd {
+	return func() tea.Msg {
+		text, err := keys.AddToAgent(path)
+		return agentAddDoneMsg{text: text, err: err}
 	}
 }
 

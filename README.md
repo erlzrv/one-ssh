@@ -6,6 +6,7 @@ A lightweight terminal app for managing SSH connections on macOS (and other Unix
 
 - Interactive TUI: list, connect, add, edit, delete hosts
 - Key doctor: fix permissions (`chmod 600`), line endings, PuTTY `.ppk` conversion, validation via `ssh-keygen`
+- SSH agent tools: view loaded local agent keys, load a key file into the agent
 - Toggles for agent forwarding and identities-only
 - Backs up `~/.ssh/config` before each write
 - CLI subcommands for scripting
@@ -59,6 +60,7 @@ one-ssh
 | e | Edit selected |
 | d | Delete selected |
 | k | Key doctor |
+| l | Agent keys (view/load) |
 | / | Filter list |
 | q | Quit |
 
