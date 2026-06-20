@@ -44,6 +44,16 @@ one-ssh --help
 
 Tip: If you launch terminal sessions from GUI apps and still do not see `one-ssh`, add the same PATH line to `~/.zprofile` too.
 
+## Uninstall
+
+Run the uninstall script from this repo:
+
+```bash
+./uninstall.sh
+```
+
+The script removes the `one-ssh` binary from `GOBIN`/`GOPATH/bin` and cleans the optional PATH line from `~/.zshrc` and `~/.zprofile`.
+
 ## Usage
 
 ### Interactive (default)
